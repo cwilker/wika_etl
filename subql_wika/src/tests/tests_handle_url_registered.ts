@@ -1,3 +1,4 @@
+import { SubstrateEvent } from "@subql/types";
 import { expect } from "chai";
 import { PluginNeo4j } from "../plugins/neo4j";
 import { EventHandlers } from "../mappings/eventHandlers";
@@ -10,6 +11,8 @@ const testUrl = "https://www.wika.network/";
 
 // Mocking a Registered Event as it would come from Polkadot API
 const URL_REGISTERED_EVENT = {
+  idx: 6,
+  block: { block: { header: { number: { toNumber: () => 123 } } } },
   event: {
     data: [
       {
@@ -21,6 +24,7 @@ const URL_REGISTERED_EVENT = {
         toString: () => {
           return testUser;
         },
+        toU8a: () => Buffer.from(testUrl),
         toHuman: () => {
           return {
             toString: () => {
@@ -59,7 +63,9 @@ const URL_REGISTERED_EVENT = {
 
 describe("handleUrlRegisteredEvent", function () {
   it("should process the event with no errors and save the ownership", async function () {
-    await eventHandlers.handleUrlRegisteredEvent(URL_REGISTERED_EVENT);
+    await eventHandlers.handleUrlRegisteredEvent(
+      URL_REGISTERED_EVENT as unknown as SubstrateEvent
+    );
     const owns = await neo4j.fetchOWNS(testUser, testUrl);
     expect(owns).to.be.not.null;
   });

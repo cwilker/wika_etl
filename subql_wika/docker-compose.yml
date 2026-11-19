@@ -1,131 +1,109 @@
-version: "3"
-
 services:
   postgres:
-    image: postgres:12-alpine
+    image: wika-etl-postgres:local
+    build:
+      context: .
+      dockerfile: Dockerfile.postgres
     ports:
-      - 5433:5433
+      - "127.0.0.1:5433:5432"
     volumes:
-      - .data/postgres:/var/lib/postgresql/data
+      - postgres-data:/var/lib/postgresql/data
+      - ./scripts/init-db.sql:/docker-entrypoint-initdb.d/wika.sql:ro
     environment:
-      POSTGRES_PASSWORD: postgres
-      PGPORT: 5433
+      POSTGRES_DB: ${DB_DATABASE:-postgres}
+      POSTGRES_USER: ${DB_USER:-postgres}
+      POSTGRES_PASSWORD: ${DB_PASS:-postgres}
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres"]
-      interval: 10s
+      test:
+        ["CMD-SHELL", 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 5s
       timeout: 5s
       retries: 10
-
-  neo4j:
-    image: neo4j
-    ports:
-      - 7474:7474
-      - 7687:7687
-    volumes:
-      - .data/neo4j:/var/lib/neo4j/data
-    environment:
-      NEO4J_AUTH: neo4j/1234
-      NEO4J_dbms_memory_heap_initial__size: 512m
-      NEO4J_dbms_memory_heap_max__size: 1024m
-      NEO4J_dbms_memory_pagecache_size: 1024m
-    healthcheck:
-      test: ["CMD-SHELL", "neo4j status | grep running"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
-
-
 
   subquery-node:
-    image: onfinality/subql-node:v0.27.2
+    image: wika-etl-indexer:local
+    build:
+      context: .
+      target: indexer
     depends_on:
-      "postgres":
+      postgres:
         condition: service_healthy
-      "neo4j":
-        condition: service_healthy
+    env_file: .env
     environment:
-      NODE_TLS_REJECT_UNAUTHORIZED: 0
-      DB_ENABLE: 1
-      DB_DATABASE: postgres
-      DB_HOST: postgres
-      DB_PORT: 5433
-      DB_USER: postgres
-      DB_PASS: postgres
-      NEO4J_ENABLE: 1
-      NEO4J_HOST: bolt://neo4j
-      NEO4J_USER: neo4j
-      NEO4J_PASS: 1234
-      ES_ENABLE: 1
-      ES_HOST: http://es:9200
-      ES_USER: elastic
-      ES_PASS: abcd
-      EMAIL_ALERT_ENABLE: 0
-      EMAIL_ALERT_HOST: host
-      EMAIL_ALERT_FROM: from
-      EMAIL_ALERT_TO: to
-      EMAIL_ALERT_KEY: api_key
+      TZ: UTC
     volumes:
-      - ./:/app
-      - ./sandbox.override.js:/usr/local/lib/node_modules/@subql/node/dist/indexer/sandbox.service.js
+      - ./project.local.yaml:/opt/wika-etl/project.local.yaml:ro
+      - ./.env:/opt/wika-etl/.env:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     command:
-      - -f=/app
+      - -f=/opt/wika-etl/project.local.yaml
       - --db-schema=app
+      - --unsafe
+      # External projections need block order; do not index unfinalized blocks.
+      - --batch-size=1
+      - --workers=1
+      - --monitor-out-dir=/tmp/wika-monitor
       - --log-level=info
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://subquery-node:3000/ready"]
+      test: ["CMD", "/nodejs/bin/node", "-e", "fetch('http://localhost:3000/ready').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
       interval: 10s
       timeout: 5s
-      retries: 10
+      retries: 20
 
   graphql-engine:
-    image: onfinality/subql-query:v0.11.0
+    image: wika-etl-query:local
+    build:
+      context: .
+      target: query
     ports:
-      - 3000:3000
+      - "127.0.0.1:3000:3000"
     depends_on:
-      "postgres":
+      subquery-node:
         condition: service_healthy
-      "subquery-node":
-        condition: service_healthy
-    restart: always
+    env_file: .env
     environment:
-      DB_USER: postgres
-      DB_PASS: postgres
-      DB_DATABASE: postgres
-      DB_HOST: postgres
-      DB_PORT: 5433
+      TZ: UTC
     command:
       - --name=app
       - --playground
       - --indexer=http://subquery-node:3000
 
-  es:
-    image: docker.elastic.co/elasticsearch/elasticsearch:7.16.3
-    environment:
-      - node.name=es01
-      - cluster.name=es-docker-cluster
-      - discovery.type=single-node
-      - bootstrap.memory_lock=true
-      - logger.level=WARN
-      - xpack.security.enabled=true
-      - ELASTIC_USERNAME=elastic
-      - ELASTIC_PASSWORD=abcd
-      - "ES_JAVA_OPTS=-Xms512m -Xmx512m"
-    ulimits:
-      memlock:
-        soft: -1
-        hard: -1
-    volumes:
-      - .data/es:/usr/share/elasticsearch/data
+  neo4j:
+    image: neo4j:5.26-community
+    profiles: ["search"]
     ports:
-      - 9200:9200
+      - "127.0.0.1:7474:7474"
+      - "127.0.0.1:7687:7687"
+    volumes:
+      - neo4j-data:/data
+    environment:
+      NEO4J_AUTH: "${NEO4J_USER:-neo4j}/${NEO4J_PASS:-wika-local-password}"
+
+  es:
+    image: docker.elastic.co/elasticsearch/elasticsearch:7.17.28
+    profiles: ["search"]
+    ports:
+      - "127.0.0.1:9200:9200"
+    volumes:
+      - es-data:/usr/share/elasticsearch/data
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "true"
+      ELASTIC_PASSWORD: ${ES_PASS:-wika-local-password}
+      ES_JAVA_OPTS: "-Xms512m -Xmx512m"
 
   kibana:
-    image: docker.elastic.co/kibana/kibana:7.16.3
+    image: docker.elastic.co/kibana/kibana:7.17.28
+    profiles: ["search"]
     ports:
-      - 5601:5601
-    volumes:
-      - ./kibana.yml:/usr/share/kibana/config/kibana.yml
+      - "127.0.0.1:5601:5601"
     environment:
-      - ELASTICSEARCH_URL=http://es:9200
-      - ELASTICSEARCH_USERNAME=elastic
-      - ELASTICSEARCH_PASSWORD=abcd
+      ELASTICSEARCH_HOSTS: '["http://es:9200"]'
+      ELASTICSEARCH_USERNAME: ${ES_USER:-elastic}
+      ELASTICSEARCH_PASSWORD: ${ES_PASS:-wika-local-password}
+
+volumes:
+  postgres-data:
+  neo4j-data:
+  es-data:

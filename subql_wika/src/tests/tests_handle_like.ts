@@ -1,3 +1,4 @@
+import { SubstrateEvent } from "@subql/types";
 import { expect } from "chai";
 import { PluginNeo4j } from "../plugins/neo4j";
 import { EventHandlers } from "../mappings/eventHandlers";
@@ -22,6 +23,7 @@ const LIKE_EVENT = {
         toString: () => {
           return testUser;
         },
+        toU8a: () => Buffer.from(testUrl),
         toHuman: () => {
           return {
             toString: () => {
@@ -33,19 +35,18 @@ const LIKE_EVENT = {
       1,
     ],
   },
-  extrinsic: {
+  block: {
+    timestamp: new Date("2026-01-02T12:34:56.000Z"),
     block: {
-      block: {
-        header: {
-          hash: {
-            toString: () => {
-              return "test_hash_id";
-            },
+      header: {
+        hash: {
+          toString: () => {
+            return "test_hash_id";
           },
-          number: {
-            toNumber: () => {
-              return 123;
-            },
+        },
+        number: {
+          toNumber: () => {
+            return 123;
           },
         },
       },
@@ -57,7 +58,9 @@ describe("handleLikeEvent", function () {
   it("should process the like event with no errors and increment the number of likes", async function () {
     const likesBefore = await neo4j.fetchLIKES(testUser, testUrl);
     const numLikesBefore = likesBefore != null ? likesBefore.numLikes : 0;
-    await eventHandlers.handleLikeEvent(LIKE_EVENT);
+    await eventHandlers.handleLikeEvent(
+      LIKE_EVENT as unknown as SubstrateEvent
+    );
     const likesAfter = await neo4j.fetchLIKES(testUser, testUrl);
     expect(likesAfter.numLikes).to.equal(numLikesBefore + 1);
   });

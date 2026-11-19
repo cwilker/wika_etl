@@ -56,10 +56,12 @@ export class PluginNeo4j {
   async runQueyAndGetFirstRecord(cql: string, params: object) {
     //console.log(cql,params) ;
     const session = this.driver.session();
-    const result = await session.run(cql, params);
-    const record = this.getFirstRecord(result);
-    await session.close();
-    return record;
+    try {
+      const result = await session.run(cql, params);
+      return this.getFirstRecord(result);
+    } finally {
+      await session.close();
+    }
   }
 
   /**
@@ -69,8 +71,11 @@ export class PluginNeo4j {
    */
   async runQuey(cql: string, params: object) {
     const session = this.driver.session();
-    await session.run(cql, params);
-    await session.close();
+    try {
+      await session.run(cql, params);
+    } finally {
+      await session.close();
+    }
   }
 
   /**
@@ -245,31 +250,23 @@ export class PluginNeo4j {
   async handleLikeEvent(
     user: string,
     url: string,
-    numLikes: number
+    numLikes: number,
+    eventId: string
   ): Promise<void> {
-    // Create or update Url
-    let urlNode = await this.fetchUrl(url);
-    if (urlNode == null) {
-      urlNode = await this.createUrl(url, numLikes);
-    } else {
-      urlNode = await this.updateUrl(url, numLikes);
-    }
-
-    // Create or update User
-    let userNode = await this.fetchUser(user);
-    if (userNode == null) {
-      userNode = await this.createUser(user, numLikes);
-    } else {
-      userNode = await this.updateUser(user, numLikes);
-    }
-
-    // Create or update the relationship
-    let relation = await this.fetchLIKES(user, url);
-    if (relation == null) {
-      relation = await this.createLIKES(user, url, numLikes);
-    } else {
-      await this.updateLIKES(user, url, numLikes);
-    }
+    // One transaction, deduplicated by chain event. A block retry must not
+    // increment graph totals a second time after Postgres rolls back.
+    await this.runQuey(
+      `MERGE (e:WikaLikeEvent {id: $eventId})
+       WITH e WHERE e.applied IS NULL
+       MERGE (u:User {address: $user}) ON CREATE SET u.numLikes = 0
+       MERGE (p:Url {url: $url}) ON CREATE SET p.numLikes = 0
+       MERGE (u)-[r:LIKES]->(p) ON CREATE SET r.numLikes = 0
+       SET u.numLikes = u.numLikes + $numLikes,
+           p.numLikes = p.numLikes + $numLikes,
+           r.numLikes = r.numLikes + $numLikes,
+           e.applied = true`,
+      { user, url, numLikes, eventId }
+    );
   }
 
   /**
@@ -282,23 +279,16 @@ export class PluginNeo4j {
    * @param numLikes - number of likes
    */
   async handleUrlRegisteredEvent(user: string, url: string): Promise<void> {
-    // Create or update Url
-    let urlNode = await this.fetchUrl(url);
-    if (urlNode == null) {
-      urlNode = await this.createUrl(url, 0);
-    }
-
-    // Create or update User
-    let userNode = await this.fetchUser(user);
-    if (userNode == null) {
-      userNode = await this.createUser(user, 0);
-    }
-
-    // Create the relationship if not exists
-    let relation = await this.fetchOWNS(user, url);
-    if (relation == null) {
-      relation = await this.createOWNS(user, url);
-    }
+    await this.runQuey(
+      `MERGE (u:User {address: $user}) ON CREATE SET u.numLikes = 0
+       MERGE (p:Url {url: $url}) ON CREATE SET p.numLikes = 0
+       WITH u, p
+       OPTIONAL MATCH (:User)-[old:OWNS]->(p)
+       DELETE old
+       WITH DISTINCT u, p
+       MERGE (u)-[:OWNS]->(p)`,
+      { user, url }
+    );
   }
 
   /**

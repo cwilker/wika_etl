@@ -53,7 +53,8 @@ export class PluginEmails {
       },
       body: JSON.stringify(payload),
     };
-    const response = await fetch(this.host, config);
+    const response = await fetch(this.host, { ...config, timeout: 10000 });
+    if (!response.ok) throw new Error(`Email alert failed: ${response.status}`);
     return response;
   }
 }

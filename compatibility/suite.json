@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "consumer": "etl",
+  "packageDirectory": "subql_wika",
+  "requiredEnv": [
+    "WIKA_TEST_DB_PORT"
+  ],
+  "steps": [
+    {
+      "name": "Generate entities",
+      "command": [
+        "npm",
+        "run",
+        "codegen"
+      ]
+    },
+    {
+      "name": "Typecheck",
+      "command": [
+        "npm",
+        "run",
+        "typecheck"
+      ]
+    },
+    {
+      "name": "Build mappings",
+      "command": [
+        "npm",
+        "run",
+        "build"
+      ]
+    },
+    {
+      "name": "Mapping regressions",
+      "command": [
+        "npm",
+        "test"
+      ]
+    },
+    {
+      "name": "Node to Postgres to GraphQL",
+      "command": [
+        "npm",
+        "run",
+        "test:integration"
+      ]
+    }
+  ]
+}

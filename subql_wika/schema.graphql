@@ -3,6 +3,7 @@ type BlockInfo @entity {
   id: ID! #id is a required field
   blockNum: Int! @index(unique: true)
   syncDate: Date!
+  chainTime: Date
 
 }
 
@@ -26,6 +27,15 @@ type LikeEvent @entity {
   user: String! @index(unique: false)
   numLikes: Int!
   blockNum: Int!
+  chainTime: Date @index
+
+}
+
+type DiscoveryPage @entity {
+  id: ID!
+  firstBlock: Int! @index
+  firstLikedAt: Date!
+  totalWikas: BigInt!
 
 }
 
@@ -35,7 +45,192 @@ type UrlRegisteredEvent @entity {
   id: ID! #id is a required field
   url: String! @index(unique: false)
   owner: String! @index(unique: false)
-  active: Boolean!
+  active: Boolean! @index(unique: false)
   blockNum: Int!
 
+}
+
+# Replay from block 1. Amounts and timestamps stay exact beyond JS safe integers.
+type PageFinance @entity {
+  id: ID!
+  unclaimed: BigInt!
+  accrued: BigInt!
+  withdrawn: BigInt!
+  currentPeriod: BigInt
+  pendingReplacement: String
+  verificationId: String
+  verificationPending: Boolean!
+  lastOutcome: String
+  updatedBlock: Int!
+  updatedEvent: Int!
+}
+
+type OwnershipPeriod @entity {
+  id: ID!
+  url: String! @index
+  period: BigInt!
+  owner: String! @index
+  active: Boolean! @index
+  balance: BigInt!
+  accrued: BigInt!
+  withdrawn: BigInt!
+  startedAt: BigInt!
+  startedBlock: Int!
+  startedEvent: Int!
+  endedAt: BigInt
+  endedBlock: Int
+  endedEvent: Int
+  proofDigest: String!
+  verifiedAt: BigInt
+}
+
+type ClaimActivity @entity {
+  id: ID!
+  url: String @index
+  method: String! @index
+  blockNum: Int!
+  eventIndex: Int!
+  payload: String!
+}
+
+type PageReplacement @entity {
+  id: ID!
+  url: String! @index
+  candidate: String! @index
+  previousPeriod: BigInt!
+  earliestActivation: BigInt!
+  deadline: BigInt!
+  bond: BigInt!
+  active: Boolean! @index
+  activated: Boolean!
+  ownerApproved: Boolean!
+  candidateApproved: Boolean!
+  objected: Boolean!
+  openedBlock: Int!
+  closedBlock: Int
+}
+
+type ClaimVerification @entity {
+  id: ID!
+  url: String! @index
+  account: String! @index
+  purpose: String!
+  proofDigest: String!
+  expiresAt: BigInt!
+  requestedBlock: Int!
+  outcome: String
+  checkedAt: BigInt
+  finishedBlock: Int
+}
+
+type BondSettlement @entity {
+  id: ID!
+  url: String! @index
+  account: String! @index
+  amount: BigInt!
+  forfeited: Boolean!
+  blockNum: Int!
+}
+
+# Exact event projections. Receipts never recompute historical earnings from current policy.
+type HostAuthorization @entity {
+  id: ID!
+  source: String! @index
+  period: BigInt!
+  owner: String! @index
+  publicKey: String!
+  authorizationId: BigInt! @index
+  active: Boolean! @index
+  authorizedBlock: Int!
+  revokedBlock: Int
+}
+type ReferralPayment @entity {
+  id: ID!
+  version: Int!
+  payer: String! @index
+  target: String! @index
+  source: String! @index
+  sourcePeriod: BigInt!
+  authorizationId: BigInt! @index
+  requestId: String! @index
+  recipient: String! @index
+  amount: BigInt!
+  count: Int!
+  termsVersion: Int!
+  termsHash: String!
+  blockNum: Int! @index
+  blockHash: String!
+  extrinsicIndex: Int!
+  eventIndex: Int!
+  chainTime: Date!
+}
+type HostKeyState @entity {
+  id: ID!
+  authorizationIds: String!
+}
+
+# Current explicit policy and immutable event history. Legacy pages resolve on chain lazily.
+type PagePayoutPolicy @entity {
+  id: ID!
+  policyHash: String!
+  revision: BigInt!
+  model: Int!
+  ownerBps: Int!
+  supporterBps: Int!
+  referralBps: Int!
+  protocolBps: Int!
+  treasury: String!
+  payload: String!
+  locked: Boolean!
+  updatedBlock: Int!
+}
+type PolicyActivity @entity {
+  id: ID!
+  target: String @index
+  method: String! @index
+  attempt: BigInt @index
+  account: String @index
+  applied: Boolean
+  reason: String
+  blockNum: Int! @index
+  eventIndex: Int!
+  extrinsicIndex: Int!
+  payload: String!
+}
+type EconomicPayment @entity {
+  id: ID!
+  payer: String! @index
+  target: String! @index
+  policyHash: String! @index
+  revision: BigInt!
+  model: Int!
+  termsHash: String!
+  gross: BigInt!
+  debit: BigInt!
+  retained: BigInt!
+  legacyDust: BigInt!
+  ownerCredit: BigInt!
+  supporterBudget: BigInt!
+  supporterPaid: BigInt!
+  supporterFallback: BigInt!
+  referralRecipient: String! @index
+  referralCredit: BigInt!
+  referralToTarget: Boolean!
+  protocolRecipient: String!
+  protocolCredit: BigInt!
+  blockNum: Int! @index
+  eventIndex: Int!
+  extrinsicIndex: Int!
+  blockHash: String!
+  chainTime: Date!
+}
+type SupporterPayment @entity {
+  id: ID!
+  target: String! @index
+  payer: String! @index
+  recipient: String! @index
+  amount: BigInt!
+  blockNum: Int! @index
+  eventIndex: Int!
+  extrinsicIndex: Int!
 }

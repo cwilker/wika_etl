@@ -16,3 +16,5 @@ template2
 /subql_wika/.data/neo4j
 /subql_wika/.data/es
 
+
+compatibility/reports/

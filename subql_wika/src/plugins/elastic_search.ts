@@ -23,7 +23,7 @@ export class PluginElasticSearch {
       this.host = process.env.ES_HOST;
       const user = process.env.ES_USER;
       const password = process.env.ES_PASS;
-      const buff = new Buffer(user + ":" + password);
+      const buff = Buffer.from(user + ":" + password);
       this.auth = "Basic " + buff.toString("base64");
     }
   }
@@ -52,7 +52,16 @@ export class PluginElasticSearch {
    * @returns JSON result parsed as a javascript dictionary
    */
   async callApiAndGetResult(path, config) {
-    const response = await fetch(this.host + path, config);
+    const response = await fetch(this.host + path, {
+      ...config,
+      timeout: 10000,
+    });
+    if (response.status === 404 && config.method === "delete")
+      return "not_found";
+    if (!response.ok)
+      throw new Error(
+        `Elasticsearch ${response.status}: ${await response.text()}`
+      );
     const data = await response.json();
     return data.result;
   }
@@ -65,7 +74,15 @@ export class PluginElasticSearch {
    * @returns the results found by Elastic Search
    */
   async callApiAndGetSource(path, config) {
-    const response = await fetch(this.host + path, config);
+    const response = await fetch(this.host + path, {
+      ...config,
+      timeout: 10000,
+    });
+    if (response.status === 404) return null;
+    if (!response.ok)
+      throw new Error(
+        `Elasticsearch ${response.status}: ${await response.text()}`
+      );
     const data = await response.json();
     if (data.found) {
       return data._source;

@@ -1,16 +1,24 @@
-specVersion: 0.2.0
-name: subql_wika
-version: 1.0.0
-description: ''
+specVersion: 1.0.0
+name: subql-wika
+version: 2.0.0
+description: Wika 4.x likes and verified URL ownership
 repository: https://github.com/randombishop/wika_etl
+runner:
+  node:
+    name: "@subql/node"
+    version: ">=6.5.0 <7"
+  query:
+    name: "@subql/query"
+    version: ">=2.25.0 <3"
 schema:
   file: ./schema.graphql
 network:
-  endpoint: wss://testnode3.wika.network:443
-  genesisHash: '0x59732b25bb635769e91a71f818c6d845b9bdcd371bb93d1512b1eacedb53d4be'
+  # Local Wika 4.x dev chain. Use npm run configure for another chain.
+  endpoint: ws://127.0.0.1:9944
+  chainId: "0x0def843a3e764025c49be9a70d53bb8dbe50be76f080b15ca09221167f019d04"
 dataSources:
   - kind: substrate/Runtime
-    startBlock: 2242591
+    startBlock: 1
     mapping:
       file: ./dist/index.js
       handlers:
@@ -18,5 +26,9 @@ dataSources:
           kind: substrate/BlockHandler
         - handler: handleEvent
           kind: substrate/EventHandler
-        - handler: handleCall
-          kind: substrate/CallHandler
+          filter:
+            module: likes
+        - handler: handleEvent
+          kind: substrate/EventHandler
+          filter:
+            module: owners

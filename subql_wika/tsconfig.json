@@ -7,12 +7,11 @@
     "importHelpers": true,
     "resolveJsonModule": true,
     "module": "commonjs",
-    "outDir": "dist",
+    "outDir": "build",
     "rootDir": "src",
-    "target": "es2017"
+    "target": "es2022",
+    "skipLibCheck": true,
+    "types": ["node", "@subql/types/dist/global", "mocha"]
   },
-  "include": [
-    "src/**/*",
-    "node_modules/@subql/types/dist/global.d.ts"
-  ]
+  "include": ["src/**/*"]
 }

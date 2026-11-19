@@ -1,5 +1,6 @@
 import {
   BlockInfo,
+  DiscoveryPage,
   LikeEvent,
   UrlRegisteredEvent,
   UrlMetadata,
@@ -19,7 +20,7 @@ export class PluginPostgres {
    * Constructor relies on env var `DB_ENABLE`
    */
   constructor() {
-    this.isEnabled = parseInt(process.env.DB_ENABLE);
+    this.isEnabled = parseInt(process.env.DB_ENABLE ?? "1");
   }
 
   /**
@@ -36,10 +37,9 @@ export class PluginPostgres {
    * @param blockNum - Block height as number
    * @returns The BlockInfo instance
    */
-  async newBlockInfo(blockId, blockNum) {
-    const record = new BlockInfo(blockId);
-    record.blockNum = blockNum;
-    record.syncDate = new Date();
+  async newBlockInfo(blockId: string, blockNum: number, chainTime?: Date) {
+    const record = new BlockInfo(blockId, blockNum, new Date());
+    record.chainTime = chainTime;
     await record.save();
     return record;
   }
@@ -53,12 +53,21 @@ export class PluginPostgres {
    * @param numLikes -Number of likes sent to the page
    * @returns The LikeEvent instance
    */
-  async newLikeEvent(eventId, blockNum, url, user, numLikes) {
-    const record = new LikeEvent(eventId);
-    record.url = url;
-    record.user = user;
-    record.numLikes = numLikes;
-    record.blockNum = blockNum;
+  async newLikeEvent(
+    eventId: string, blockNum: number, url: string, user: string,
+    numLikes: number, chainTime: Date
+  ) {
+    const existing = await LikeEvent.get(eventId);
+    if (existing?.chainTime) return existing;
+    const record = new LikeEvent(eventId, url, user, numLikes, blockNum);
+    record.chainTime = chainTime;
+    // Both writes are committed together with SubQuery's block checkpoint.
+    if (numLikes > 0) {
+      const page = await DiscoveryPage.get(url) ??
+        DiscoveryPage.create({ id: url, firstBlock: blockNum, firstLikedAt: chainTime, totalWikas: 0n });
+      page.totalWikas += BigInt(numLikes);
+      await page.save();
+    }
     await record.save();
     return record;
   }
@@ -70,7 +79,7 @@ export class PluginPostgres {
    * @returns The UrlMetadata instance
    */
   async newMetadataRecord(url, metadata) {
-    const record = new UrlMetadata(url);
+    const record = new UrlMetadata(url, metadata.updatedAt);
     record.title = metadata.title;
     record.description = metadata.description;
     record.image = metadata.image;
@@ -91,11 +100,7 @@ export class PluginPostgres {
    * @returns The UrlRegisteredEvent instance
    */
   async newUrlRegisteredEvent(eventId, blockNum, url, owner) {
-    const record = new UrlRegisteredEvent(eventId);
-    record.url = url;
-    record.owner = owner;
-    record.active = true;
-    record.blockNum = blockNum;
+    const record = new UrlRegisteredEvent(eventId, url, owner, true, blockNum);
     await record.save();
     return record;
   }
@@ -107,13 +112,22 @@ export class PluginPostgres {
    * @param url - Webpage url
    */
   async deactivatePreviousUrlRegisteredEvents(url) {
-    const previousRecords = await UrlRegisteredEvent.getByUrl(url);
-    if (previousRecords) {
-      for (let i = 0; i < previousRecords.length; i++) {
-        const previousRecord = previousRecords[i];
-        previousRecord.active = false;
-        await previousRecord.save();
+    // The generated API is paginated. Always fetch the first page of active
+    // records: saving each page removes it from this query, so offsets skip rows.
+    const limit = 100;
+    while (true) {
+      const previousRecords = await UrlRegisteredEvent.getByFields(
+        [
+          ["url", "=", url],
+          ["active", "=", true],
+        ],
+        { limit }
+      );
+      for (const record of previousRecords) {
+        record.active = false;
+        await record.save();
       }
+      if (previousRecords.length < limit) break;
     }
   }
 }

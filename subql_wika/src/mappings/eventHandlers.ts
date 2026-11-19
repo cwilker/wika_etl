@@ -1,8 +1,12 @@
+import {ECONOMIC_EVENTS,indexEconomicEvent} from "./economics";
+import { indexReferralEvent } from "./referrals";
+import { indexFinancialEvent } from "./financial";
 import { PluginPostgres } from "../plugins/postgres";
 import { PluginNeo4j } from "../plugins/neo4j";
 import { PluginElasticSearch } from "../plugins/elastic_search";
 import { fetchMetadata } from "../plugins/page_metadata";
-import crypto from "crypto";
+import { SubstrateEvent } from "@subql/types";
+import { u8aToString } from "@polkadot/util";
 import { PluginEmails } from "../plugins/emails";
 
 /**
@@ -37,6 +41,25 @@ export class EventHandlers {
     }
   }
 
+  /** Route by metadata names, independent of runtime pallet indices. */
+  async handleEvent(event: SubstrateEvent): Promise<void> {
+    const { section, method } = event.event;
+    if((section==='likes'||section==='owners') && ECONOMIC_EVENTS.has(method)) {
+      if(this.postgres.isSyncEnabled())await indexEconomicEvent(event);
+      return;
+    }
+    if (section === "owners" && this.postgres.isSyncEnabled()) {
+      await indexFinancialEvent(event);
+      if(method === "OwnershipPeriodClosed") await indexReferralEvent(event);
+    }
+    if (section === "likes" && this.postgres.isSyncEnabled() && method !== "Liked") await indexReferralEvent(event);
+    if (section === "likes" && method === "Liked") {
+      await this.handleLikeEvent(event);
+    } else if (section === "owners" && method === "UrlOwnerRegistered") {
+      await this.handleUrlRegisteredEvent(event);
+    }
+  }
+
   /**
    * Handle to the Postgres plugin
    */
@@ -49,11 +72,15 @@ export class EventHandlers {
    * Plus, logs the error
    * @param e - The error to report
    */
-  logError(e) {
-    if (this.emails.isEnabled()) {
-      this.emails.sendError(e.toString());
-    }
+  async logError(e): Promise<void> {
     this.log.error(e);
+    if (this.emails.isEnabled()) {
+      try {
+        await this.emails.sendError(e.toString());
+      } catch (alertError) {
+        this.log.error(alertError);
+      }
+    }
   }
 
   /**
@@ -65,7 +92,7 @@ export class EventHandlers {
     const metadata = await fetchMetadata(url);
     if (metadata) {
       if (this.postgres.isSyncEnabled()) {
-        this.postgres.newMetadataRecord(url, metadata);
+        await this.postgres.newMetadataRecord(url, metadata);
       } else {
         this.log.warn("postgres is disabled");
       }
@@ -84,30 +111,34 @@ export class EventHandlers {
    * Creates or updates the LIKE relationship in Neo4J
    * @param event - Polkadot API Event, containing user, url and numLikes in its data field
    */
-  async handleLikeEvent(event) {
+  async handleLikeEvent(event: SubstrateEvent) {
     const eventData = event.event.data;
-    const blockNum = event.extrinsic.block.block.header.number.toNumber();
+    const blockNum = event.block.block.header.number.toNumber();
     const eventId = blockNum + "/" + event.idx;
     const user = eventData[0].toString();
-    const url = eventData[1].toHuman().toString();
+    const url = u8aToString(eventData[1].toU8a(true));
     const numLikes = Number(eventData[2]);
     this.log.info(
       `handleLikeEvent : ${eventId} : ${user} : ${url}: ${numLikes}`
     );
 
     // Update metadata
-    this.updateMetadata(url);
+    await this.updateMetadata(url);
 
     // Main record
     if (this.postgres.isSyncEnabled()) {
-      await this.postgres.newLikeEvent(eventId, blockNum, url, user, numLikes);
+      const chainTime = event.block.timestamp;
+      if (!chainTime || !Number.isFinite(chainTime.getTime())) {
+        throw new Error(`Missing chain timestamp for paid like ${eventId}`);
+      }
+      await this.postgres.newLikeEvent(eventId, blockNum, url, user, numLikes, chainTime);
     } else {
       this.log.warn("postgres is disabled");
     }
 
     // Neo4J sync
     if (this.neo4j.isSyncEnabled()) {
-      await this.neo4j.handleLikeEvent(user, url, numLikes);
+      await this.neo4j.handleLikeEvent(user, url, numLikes, eventId);
     } else {
       this.log.warn("neo4j is disabled");
     }
@@ -120,13 +151,13 @@ export class EventHandlers {
    * Creates or updates the OWNS relationship in Neo4J
    * @param event - Polkadot API Event, containing user and url in its data field
    */
-  async handleUrlRegisteredEvent(event) {
+  async handleUrlRegisteredEvent(event: SubstrateEvent) {
     const eventData = event.event.data;
     const user = eventData[0].toString();
-    const url = eventData[1].toHuman().toString();
-    const blockNum = eventData[2].toNumber();
-    const urlHash = crypto.createHash("md5").update(url).digest("hex");
-    const eventId = blockNum + "/" + urlHash;
+    const url = u8aToString(eventData[1].toU8a(true));
+    // Ownership is emitted by on_initialize, without an extrinsic.
+    const blockNum = event.block.block.header.number.toNumber();
+    const eventId = blockNum + "/" + event.idx;
     this.log.info(`handleUrlRegisteredEvent : ${eventId} : ${user} : ${url}`);
 
     // Postgres records
@@ -140,7 +171,7 @@ export class EventHandlers {
     }
 
     // Update metadata
-    this.updateMetadata(url);
+    await this.updateMetadata(url);
 
     // Neo4J sync
     if (this.neo4j.isSyncEnabled()) {

@@ -1,0 +1,47 @@
+name: ETL
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: subql_wika
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: subql_wika/package-lock.json
+      - run: npm ci --ignore-scripts
+      - run: npm run codegen
+      - run: npm run typecheck
+      - run: npm run build
+      - run: npm test
+      - name: Dependency release gate
+        run: npm audit --audit-level=high
+      - name: Validate Compose configuration
+        run: |
+          cp .env.example .env
+          cp project.yaml project.local.yaml
+          docker compose config --quiet
+      - name: Install the reviewed image scanner
+        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          version: v0.76.2
+          cache: true
+      - name: Build, test and scan the mandatory service images
+        run: npm run check:images -- ../compatibility/reports/images
+      - name: Retain image inventories, vulnerability reports and startup logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: etl-image-validation-${{ github.run_id }}-${{ github.run_attempt }}
+          path: compatibility/reports/images/
+          if-no-files-found: warn
+          retention-days: 30

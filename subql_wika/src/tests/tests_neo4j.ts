@@ -183,7 +183,12 @@ describe("PluginNeo4j", function () {
 
   describe("handleLikeEvent", function () {
     it("should create a LIKES relation for new user and new url", async function () {
-      await neo4j.handleLikeEvent(testUser2, testUrl2, 1);
+      await neo4j.handleLikeEvent(
+        testUser2,
+        testUrl2,
+        1,
+        `legacy/${Date.now()}/${Math.random()}`
+      );
       const user = await neo4j.fetchUser(testUser2);
       expect(user.address).to.equal(testUser2);
       expect(user.numLikes).to.equal(1);
@@ -195,7 +200,12 @@ describe("PluginNeo4j", function () {
     });
 
     it("should create a LIKES relation for new user and existing url", async function () {
-      await neo4j.handleLikeEvent(testUser3, testUrl2, 1);
+      await neo4j.handleLikeEvent(
+        testUser3,
+        testUrl2,
+        1,
+        `legacy/${Date.now()}/${Math.random()}`
+      );
       const user = await neo4j.fetchUser(testUser3);
       expect(user.address).to.equal(testUser3);
       expect(user.numLikes).to.equal(1);
@@ -207,7 +217,12 @@ describe("PluginNeo4j", function () {
     });
 
     it("should create a LIKES relation for existing user and new url", async function () {
-      await neo4j.handleLikeEvent(testUser2, testUrl3, 1);
+      await neo4j.handleLikeEvent(
+        testUser2,
+        testUrl3,
+        1,
+        `legacy/${Date.now()}/${Math.random()}`
+      );
       const user = await neo4j.fetchUser(testUser2);
       expect(user.address).to.equal(testUser2);
       expect(user.numLikes).to.equal(2);
@@ -219,7 +234,12 @@ describe("PluginNeo4j", function () {
     });
 
     it("should create a LIKES relation for existing user and existing url", async function () {
-      await neo4j.handleLikeEvent(testUser1, testUrl3, 1);
+      await neo4j.handleLikeEvent(
+        testUser1,
+        testUrl3,
+        1,
+        `legacy/${Date.now()}/${Math.random()}`
+      );
       const user = await neo4j.fetchUser(testUser1);
       expect(user.address).to.equal(testUser1);
       expect(user.numLikes).to.equal(16);
@@ -231,7 +251,12 @@ describe("PluginNeo4j", function () {
     });
 
     it("should update an existing LIKES relation", async function () {
-      await neo4j.handleLikeEvent(testUser1, testUrl1, 5);
+      await neo4j.handleLikeEvent(
+        testUser1,
+        testUrl1,
+        5,
+        `legacy/${Date.now()}/${Math.random()}`
+      );
       const user = await neo4j.fetchUser(testUser1);
       expect(user.address).to.equal(testUser1);
       expect(user.numLikes).to.equal(21);

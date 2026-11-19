@@ -9,7 +9,6 @@ dist/
 
 # lock files
 yarn.lock
-package-lock.json
 
 # Compiled Java class files
 *.class
@@ -56,4 +55,9 @@ Thumbs.db
 # Docker-compose containing secrets
 docker-compose-with-secrets.yml
 
+
+
+.env
+project.local.yaml
+build/
 

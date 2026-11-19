@@ -1,0 +1,6 @@
+# Retain the official entrypoint/initdb workflow and PostgreSQL 16 data format.
+FROM postgres:16-alpine
+# The entrypoint uses gosu only when it starts as root. Start directly as the
+# existing Alpine postgres account instead; no privilege switch is needed.
+RUN rm -f /usr/local/bin/gosu /usr/local/bin/su-exec
+USER postgres

@@ -11,7 +11,10 @@ import Meta from "./meta";
  */
 async function fetchMetadata(url: string): Promise<Meta> {
   try {
-    const response = await fetch(url);
+    const response = await fetch(url, {
+      timeout: 10000,
+      size: 2 * 1024 * 1024,
+    });
     const html = await response.text();
     const $ = cheerio.load(html);
     const ans = new Meta();
