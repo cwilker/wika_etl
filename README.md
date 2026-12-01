@@ -2,7 +2,7 @@
 
 Indexes **Wika Node 4.x** (Polkadot SDK) into Postgres, with optional Neo4j and Elasticsearch projections. SubQuery reads finalized blocks and routes `likes.Liked` and `owners.UrlOwnerRegistered` by metadata names, independently of pallet indices. URL strings are decoded directly from the event's UTF-8 bytes and preserved exactly as recorded on chain.
 
-- **Postgres / GraphQL:** block progress, likes, ownership history, current ownership flags, and page metadata.
+- **Postgres / GraphQL:** block progress, likes, ownership history, current ownership flags, and legacy page metadata. Publisher fetches now run in Discovery’s separate durable preview worker, so likes and claims never wait for a webpage during indexing.
 - **Neo4j:** users, URLs, `LIKES` counts, and current `OWNS` relationships.
 - **Elasticsearch:** page titles, descriptions, images, and icons fetched from liked/claimed URLs.
 
@@ -115,7 +115,7 @@ Install with `npm ci --ignore-scripts`. The `codegen` and `build` commands expli
 
 Compose now builds the indexer and query images from this project's audited lockfile, rather than using upstream images with their own dependencies. Rebuild with `docker compose build` after changing dependencies. Only the generated manifest and `.env` are mounted into the indexer; the image contains its compiled mappings, schema and dependencies. Do not mount the whole host project over `/opt/wika-etl`, which would replace the tested image files.
 
-The regression suite runs without external services. It covers named-event dispatch, SCALE URL decoding, ownership events without extrinsics, paginated owner deactivation, awaited metadata persistence, and propagation of storage failures.
+The regression suite runs without external services. It covers named-event dispatch, SCALE URL decoding, ownership events without extrinsics, paginated owner deactivation, legacy explicit metadata persistence, publisher-fetch independence for likes/claims, and propagation of storage failures.
 
 A full live test requires a disposable Wika `--dev` chain with the external development claim verifier dependencies installed (`npm ci --ignore-scripts` in `wika_node/verifier`) and a local Postgres database with `btree_gist` installed:
 

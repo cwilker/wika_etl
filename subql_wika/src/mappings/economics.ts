@@ -4,6 +4,7 @@ import {
   PagePayoutPolicy,
   PolicyActivity,
   EconomicPayment,
+  PersonalReferralPayment,
   SupporterPayment,
 } from "../types";
 export const ECONOMIC_EVENTS = new Set([
@@ -13,7 +14,9 @@ export const ECONOMIC_EVENTS = new Set([
   "PolicyConfigured",
   "PolicyLocked",
   "SupporterPaid",
+  "SupporterRewardsRetired",
   "PaymentDistribution",
+  "PersonalReferralPaid",
   "ClaimPolicyRequested",
   "ClaimPolicyOutcome",
 ]);
@@ -33,6 +36,19 @@ export async function indexEconomicEvent(e: SubstrateEvent) {
       ? phase.asApplyExtrinsic.toNumber()
       : (e as any).extrinsic?.idx ?? -1;
   const fields = { id, blockNum: block, eventIndex: e.idx, extrinsicIndex };
+  if (method === "PersonalReferralPaid") {
+    if (await PersonalReferralPayment.get(id)) return;
+    await PersonalReferralPayment.create({
+      ...fields,
+      payer: d[0].toString(),
+      target: page(d[1]),
+      sharer: d[2].toString(),
+      amount: exact(d[3]),
+      shareDigest: d[4].toHex(),
+      blockHash: e.block.block.header.hash.toHex(),
+    }).save();
+    return;
+  }
   const target =
     /^(PolicyConfigured|PolicyLocked|SupporterPaid|ClaimPolicy)/.test(method)
       ? page(d[0])

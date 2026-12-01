@@ -1,3 +1,4 @@
+import { indexPageTags, resetPageTags } from './page-tags';
 import {ECONOMIC_EVENTS,indexEconomicEvent} from "./economics";
 import { indexReferralEvent } from "./referrals";
 import { indexFinancialEvent } from "./financial";
@@ -44,12 +45,17 @@ export class EventHandlers {
   /** Route by metadata names, independent of runtime pallet indices. */
   async handleEvent(event: SubstrateEvent): Promise<void> {
     const { section, method } = event.event;
+    if (section === 'owners' && method === 'PageTagsUpdated') {
+      if (this.postgres.isSyncEnabled()) await indexPageTags(event);
+      return;
+    }
     if((section==='likes'||section==='owners') && ECONOMIC_EVENTS.has(method)) {
       if(this.postgres.isSyncEnabled())await indexEconomicEvent(event);
       return;
     }
     if (section === "owners" && this.postgres.isSyncEnabled()) {
       await indexFinancialEvent(event);
+      if (method === 'OwnershipPeriodActivated' || method === 'OwnershipPeriodClosed') await resetPageTags(u8aToString(event.event.data[0].toU8a(true)));
       if(method === "OwnershipPeriodClosed") await indexReferralEvent(event);
     }
     if (section === "likes" && this.postgres.isSyncEnabled() && method !== "Liked") await indexReferralEvent(event);
@@ -122,8 +128,7 @@ export class EventHandlers {
       `handleLikeEvent : ${eventId} : ${user} : ${url}: ${numLikes}`
     );
 
-    // Update metadata
-    await this.updateMetadata(url);
+    // Discovery's durable preview worker fetches publisher metadata outside block indexing.
 
     // Main record
     if (this.postgres.isSyncEnabled()) {
@@ -170,8 +175,7 @@ export class EventHandlers {
       this.log.warn("postgres is disabled");
     }
 
-    // Update metadata
-    await this.updateMetadata(url);
+    // Publisher fetching is handled asynchronously by Discovery, never by chain replay.
 
     // Neo4J sync
     if (this.neo4j.isSyncEnabled()) {

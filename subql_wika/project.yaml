@@ -32,3 +32,11 @@ dataSources:
           kind: substrate/EventHandler
           filter:
             module: owners
+        - handler: handleCommentEvent
+          kind: substrate/EventHandler
+          filter:
+            module: comments
+        - handler: handlePurchaseEvent
+          kind: substrate/EventHandler
+          filter:
+            module: purchases

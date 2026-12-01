@@ -231,7 +231,7 @@ export async function indexFinancialEvent(
       if (!page.verificationId)
         throw new Error("Missing indexed verification request");
       const v = await ClaimVerification.get(page.verificationId);
-      if (!v || v.finishedBlock !== undefined)
+      if (!v || v.finishedBlock != null)
         throw new Error("Verification request already finished or missing");
       v.outcome = enumName(data[2]);
       v.checkedAt = exact(data[3]);

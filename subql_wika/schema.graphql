@@ -224,6 +224,18 @@ type EconomicPayment @entity {
   blockHash: String!
   chainTime: Date!
 }
+type PersonalReferralPayment @entity {
+  id: ID!
+  payer: String! @index
+  target: String! @index
+  sharer: String! @index
+  amount: BigInt!
+  shareDigest: String! @index
+  blockNum: Int! @index
+  eventIndex: Int!
+  extrinsicIndex: Int!
+  blockHash: String!
+}
 type SupporterPayment @entity {
   id: ID!
   target: String! @index
@@ -233,4 +245,71 @@ type SupporterPayment @entity {
   blockNum: Int! @index
   eventIndex: Int!
   extrinsicIndex: Int!
+}
+
+# Public thread metadata. Bodies live in the separate comment hosting service.
+type NativeComment @entity @compositeIndexes(fields: [["page", "sequence"]]) {
+  id: ID!
+  sequence: BigInt!
+  page: String!
+  author: String! @index
+  parentId: String
+  revision: BigInt!
+  deleted: Boolean!
+  publishedBlock: Int!
+  publishedAt: Date!
+  updatedBlock: Int!
+  updatedEvent: Int!
+}
+
+type NativeCommentRevision @entity @compositeIndexes(fields: [["commentId", "revision"]]) {
+  id: ID!
+  commentId: String!
+  revision: BigInt!
+  bodyHash: String! @index
+  blockNum: Int!
+  eventIndex: Int!
+}
+
+# Owner declarations for the current ownership period. Historical values use SubQuery ranges.
+type PageTag @entity {
+  id: ID!
+  period: BigInt!
+  revision: BigInt!
+  owner: String!
+  topics: [Int!]!
+  contentLabel: Int! @index
+  updatedBlock: Int!
+}
+
+type PageTopic @entity {
+  id: ID!
+  page: String! @index
+  period: BigInt!
+  topic: Int! @index
+}
+
+type PageTagUpdate @entity {
+  id: ID!
+  page: String! @index
+  period: BigInt!
+  revision: BigInt!
+  owner: String!
+  topics: [Int!]!
+  contentLabel: Int!
+  blockNum: Int!
+}
+
+type PurchaseReceipt @entity {
+ id: ID!
+ orderRef: String! @index
+ payer: String! @index
+ merchant: String! @index
+ amount: BigInt!
+ termsHash: String!
+ expiresAt: Int!
+ blockNum: Int! @index
+ blockHash: String!
+ eventIndex: Int!
+ chainTime: Date!
 }

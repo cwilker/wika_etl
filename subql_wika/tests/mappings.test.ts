@@ -2,6 +2,8 @@ import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { TypeRegistry } from "@polkadot/types/create";
 import { EventHandlers } from "../src/mappings/eventHandlers";
+import { handlePurchaseEvent } from '../src/mappings/purchases';
+import { handleCommentEvent } from "../src/mappings/comments";
 import { PluginPostgres } from "../src/plugins/postgres";
 import { PluginNeo4j } from "../src/plugins/neo4j";
 
@@ -19,6 +21,7 @@ beforeEach(() => {
   process.env.ES_ENABLE = "0";
   process.env.EMAIL_ALERT_ENABLE = "0";
   (globalThis as any).store = {
+    async remove(entity: string, id: string) { records.delete(`${entity}/${id}`); },
     async get(entity: string, id: string) { return records.get(`${entity}/${id}`); },
     async set(entity: string, id: string, record: any) {
       await new Promise((resolve) => setTimeout(resolve, 1));
@@ -94,6 +97,16 @@ test("routes current named events and decodes URL bytes without human formatting
     3,
     "42/7",
   ]);
+});
+
+test("indexes likes and claims without invoking publisher metadata fetching", async () => {
+  const { handler } = handlers();
+  handler.updateMetadata = async () => { throw new Error('Publisher fetching must stay outside block indexing'); };
+  await handler.handleEvent(event('likes', 'Liked'));
+  await handler.handleEvent(event('owners', 'UrlOwnerRegistered'));
+  assert(saved.includes('LikeEvent'));
+  assert(saved.includes('UrlRegisteredEvent'));
+  assert(!saved.includes('UrlMetadata'));
 });
 
 test("paid likes accumulate once per event with the original chain timestamp", async () => {
@@ -255,6 +268,8 @@ test("tracks replacement approval, objection, settlement and verification outcom
   await emit("OwnershipPeriodActivated", [n(1), t("alice"), n(1000), n(0), t("digest")], 0);
   await emit("ClaimVerificationRequested", [purpose, t("alice"), n(9999), t("digest")], 1);
   assert.equal(records.get(`OwnershipPeriod/${periodKey(page, 1n)}`).verifiedAt, undefined);
+  // Real nullable SQL columns can hydrate as null instead of undefined.
+  records.get(`ClaimVerification/50/1`).finishedBlock = null;
   await emit("ClaimVerificationFinished", [purpose, t("Approved"), n(2000)], 2);
   assert.equal(records.get(`ClaimVerification/50/1`).outcome, "Approved");
   assert.equal(records.get(`OwnershipPeriod/${periodKey(page, 1n)}`).verifiedAt, 2000n);
@@ -313,4 +328,117 @@ test('policy and actual economic receipts replay idempotently with exact money a
  assert.equal(records.get('PolicyActivity/51/4').applied,false);assert.equal(records.get('PolicyActivity/51/4').attempt,17n);
  const invalid=make('PaymentDistribution',[t('payer'),bytes(page),hash,registry.createType('TestDistribution',{...receipt,protocolCredit:0})],5);
  await assert.rejects(indexEconomicEvent(invalid),/conserve funds/);
+});
+
+test("indexes each finalized personal referral payment once, including repeated share links", async () => {
+  const { handler } = handlers();
+  const digest = "0x" + "11".repeat(32);
+  const blockHash = "0x" + "22".repeat(32);
+  for (const [idx, payer] of [[21, "reader one"], [22, "reader two"]] as const) {
+    const paid = event("likes", "PersonalReferralPaid", idx);
+    paid.block.block.header.hash = registry.createType("H256", blockHash);
+    paid.event.data = [
+      registry.createType("Text", payer),
+      registry.createType("Bytes", "0x" + Buffer.from("https://example.org/recommendation").toString("hex")),
+      registry.createType("Text", "sharer"),
+      registry.createType("u128", "90000000000"),
+      registry.createType("H256", digest),
+    ];
+    await handler.handleEvent(paid);
+    await handler.handleEvent(paid);
+    assert.deepEqual(records.get(`PersonalReferralPayment/42/${idx}`), {
+      id: `42/${idx}`, payer, target: "https://example.org/recommendation",
+      sharer: "sharer", amount: 90000000000n, shareDigest: digest,
+      blockNum: 42, eventIndex: idx, extrinsicIndex: -1, blockHash,
+    });
+  }
+  assert.equal(saved.filter(entity => entity === "PersonalReferralPayment").length, 2);
+});
+
+test("indexes comment revisions and tombstones without losing deep replies or exact IDs", async () => {
+  const root = 9_007_199_254_740_993n;
+  const reply = root + 1n;
+  const bodyHash = "0x" + "12".repeat(32);
+  const editedHash = "0x" + "34".repeat(32);
+  const page = "https://example.com/caf%C3%A9";
+  const hash = (value: string) => registry.createType("H256", value);
+  const id = (value: bigint) => registry.createType("u64", value.toString());
+  const publish = (sequence: bigint, parent: bigint | null, idx: number) => {
+    const log = event("comments", "Published", idx);
+    log.event.data = [
+      id(sequence),
+      registry.createType("AccountId32", "0x" + "ab".repeat(32)),
+      registry.createType("Vec<u8>", Array.from(Buffer.from(page))),
+      registry.createType("Option<u64>", parent === null ? null : id(parent)),
+      hash(bodyHash),
+    ];
+    return log;
+  };
+  const original = publish(root, null, 0);
+  const child = publish(reply, root, 1);
+  const edit = event("comments", "Edited", 2);
+  edit.event.data = [id(root), registry.createType("u32", 2), hash(editedHash)];
+  const deletion = event("comments", "Deleted", 3);
+  deletion.event.data = [id(root)];
+
+  for (const log of [original, child, edit, deletion]) await handleCommentEvent(log);
+  const writes = saved.length;
+  for (const log of [original, child, edit, deletion]) await handleCommentEvent(log);
+  assert.equal(saved.length, writes);
+  assert.equal(records.get(`NativeComment/${root}`).sequence, root);
+  assert.equal(records.get(`NativeComment/${root}`).page, page);
+  assert.equal(records.get(`NativeComment/${root}`).publishedAt, chainTime);
+  assert.equal(records.get(`NativeComment/${root}`).deleted, true);
+  assert.equal(records.get(`NativeComment/${root}`).revision, 2n);
+  assert.equal(records.get(`NativeCommentRevision/${root}/1`).bodyHash, bodyHash);
+  assert.equal(records.get(`NativeCommentRevision/${root}/2`).bodyHash, editedHash);
+  assert.equal(records.get(`NativeComment/${reply}`).parentId, root.toString());
+  assert.equal(records.get(`NativeComment/${reply}`).deleted, false);
+  await assert.rejects(handleCommentEvent(publish(root + 2n, root, 4)), /invalid/);
+  await handleCommentEvent(publish(root + 2n, reply, 5));
+  assert.equal(records.get(`NativeComment/${root + 2n}`).parentId, reply.toString());
+});
+
+test("records supporter retirement as policy activity so replay can continue", async () => {
+  const { handler } = handlers();
+  const retired = event("likes", "SupporterRewardsRetired", 11);
+  retired.event.data = [registry.createType("u32", 42)];
+  await handler.handleEvent(retired);
+  await handler.handleEvent(retired);
+  const record = records.get("PolicyActivity/42/11");
+  assert.equal(record.method, "SupporterRewardsRetired");
+  assert.deepEqual(JSON.parse(record.payload), [42]);
+  assert.deepEqual(saved, ["PolicyActivity"]);
+});
+
+test('indexes page tags by period, rejects noncanonical events and clears transferred declarations', async () => {
+  const { indexPageTags, resetPageTags } = await import('../src/mappings/page-tags');
+  const { handler } = handlers();
+  const page = 'https://example.com/tags';
+  records.set(`OwnershipPeriod/${page}::1`, { id: `${page}::1`, owner: 'alice', active: true, period: 1n });
+  const e = event('owners', 'PageTagsUpdated', 8);
+  e.event.data = [registry.createType('Bytes', page), registry.createType('Text', 'alice'), registry.createType('u64', 1), registry.createType('u64', 1), registry.createType('Vec<u8>', [1,3]), registry.createType('u8', 2)];
+  await handler.handleEvent(e);
+  assert.deepEqual(records.get(`PageTag/${page}`).topics, [1,3]);
+  assert.equal(records.get(`PageTopic/${page}::1`).period, 1n);
+  await indexPageTags(e); // replay does not increment or duplicate revision
+  assert.equal(records.get(`PageTag/${page}`).revision, 1n);
+  e.idx = 9;
+  e.event.data[3] = registry.createType('u64', 2);
+  e.event.data[4] = registry.createType('Vec<u8>', [3,1]);
+  await assert.rejects(indexPageTags(e), /Invalid page tag event/);
+  await resetPageTags(page);
+  assert.equal(records.get(`PageTag/${page}`), undefined);
+  assert.equal(records.get(`PageTopic/${page}::1`), undefined);
+  assert(records.has('PageTagUpdate/42/8'));
+});
+
+test('dedicated purchase receipts index once without creating a like or page',async()=>{
+ const e=event('purchases','Purchased');
+ e.block.block.header.hash=registry.createType('H256','0x'+'05'.repeat(32));
+ e.event.data=[registry.createType('u8',1),registry.createType('AccountId','0x'+'02'.repeat(32)),registry.createType('AccountId','0x'+'03'.repeat(32)),registry.createType('H256','0x'+'04'.repeat(32)),registry.createType('u128','1000000000000'),registry.createType('H256','0x'+'06'.repeat(32)),registry.createType('u32',100)];
+ await handlePurchaseEvent(e);await handlePurchaseEvent(e);
+ assert.equal(saved.filter(x=>x==='PurchaseReceipt').length,1);
+ assert.equal(records.get('PurchaseReceipt/42/7').amount,1000000000000n);
+ assert(!saved.includes('DiscoveryPage'));assert(!saved.includes('LikeEvent'));
 });
