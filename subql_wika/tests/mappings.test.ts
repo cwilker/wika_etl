@@ -442,3 +442,9 @@ test('dedicated purchase receipts index once without creating a like or page',as
  assert.equal(records.get('PurchaseReceipt/42/7').amount,1000000000000n);
  assert(!saved.includes('DiscoveryPage'));assert(!saved.includes('LikeEvent'));
 });
+
+test('runtime 411 billing events cannot stall the one-off purchase indexer',async()=>{
+ for(const method of ['MandateAuthorized','MandateCancelled','SubscriptionPaid'])await handlePurchaseEvent(event('purchases',method));
+ assert.equal(saved.length,0);
+ await assert.rejects(handlePurchaseEvent(event('purchases','UnexpectedFutureEvent')),/Unsupported purchase event/);
+});

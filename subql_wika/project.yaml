@@ -40,3 +40,4 @@ dataSources:
           kind: substrate/EventHandler
           filter:
             module: purchases
+            method: Purchased

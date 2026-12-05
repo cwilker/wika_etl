@@ -3,6 +3,9 @@ import { PurchaseReceipt } from "../types";
 export async function handlePurchaseEvent(
   event: SubstrateEvent
 ): Promise<void> {
+  // This legacy receipt model covers one-off purchases. Recurring receipts are
+  // independently reconciled by merchant billing; never stop the feed indexer.
+  if (["MandateAuthorized", "MandateCancelled", "SubscriptionPaid"].includes(event.event.method)) return;
   if (event.event.method !== "Purchased")
     throw Error("Unsupported purchase event");
   const d = event.event.data,
